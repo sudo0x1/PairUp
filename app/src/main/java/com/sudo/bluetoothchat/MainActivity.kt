@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Scaffold
 import androidx.compose.ui.Modifier
@@ -22,13 +23,16 @@ import dagger.hilt.android.AndroidEntryPoint
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    private val viewModel: BluetoothViewModel by viewModels()
     private val permissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
         val connect = results[Manifest.permission.BLUETOOTH_CONNECT] == true
         val scan    = results[Manifest.permission.BLUETOOTH_SCAN] == true
         println("DEBUG => permissions: CONNECT=$connect SCAN=$scan")
-        if (connect) requestEnableBluetooth()
+        if (connect) {
+            requestEnableBluetooth()
+        }
     }
 
     private val enableBtLauncher = registerForActivityResult(
@@ -51,12 +55,8 @@ class MainActivity : ComponentActivity() {
             BluetoothChatTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                     MainScreen(
-                        onDeviceClick = { device ->
-                            device?.let {
-                                Toast.makeText(this, it?.name?.toString(), Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        innerPadding = innerPadding
+                        viewModel = viewModel,
+//                        innerPadding = innerPadding
                     )
                 }
             }

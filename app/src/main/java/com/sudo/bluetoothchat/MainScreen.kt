@@ -52,11 +52,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
-    onDeviceClick: (BluetoothDevice?) -> Unit,
-    innerPadding: PaddingValues,
     viewModel: BluetoothViewModel = hiltViewModel()
 ) {
-    val context = LocalContext.current
     val boundDevices by viewModel.boundDevices.collectAsStateWithLifecycle()
     val scannedDevices by viewModel.scanDevices.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
@@ -68,7 +65,7 @@ fun MainScreen(
                     Column {
                         Text("Bluetooth", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            if (isScanning) "Scanning..." else "Tap to scan",
+                            if (isScanning) "Scanning..." else "Idle",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f)
                         )
@@ -76,14 +73,12 @@ fun MainScreen(
                 },
                 actions = {
                     IconButton(onClick = {
-                        if (isScanning)  viewModel.stopDiscovery()
+                        if (isScanning) viewModel.stopDiscovery()
                         else viewModel.startRemoteDeviceDiscovery()
-                    }
-                    ) {
+                    }) {
                         Icon(
-                            if (isScanning) Icons.Default.BluetoothSearching
-                            else Icons.Default.Bluetooth,
-                            contentDescription = "Scan"
+                            if (isScanning) Icons.Default.BluetoothSearching else Icons.Default.Bluetooth,
+                            contentDescription = if (isScanning) "Stop scan" else "Start scan"
                         )
                     }
                 },
@@ -104,11 +99,12 @@ fun MainScreen(
         ) {
             if (boundDevices.isNotEmpty()) {
                 item { SectionHeader(title = "Paired Devices", count = boundDevices.size) }
-                items(boundDevices, key = { safeAddress(it) }) { device ->
-                    DeviceItem(device = device, isPaired = true, onClick = {
-//                        onDeviceClick(device)
-                        viewModel.connectToServerSocket(device)
-                    })
+                items(boundDevices, key = { "paired_${it.address}" }) { device ->
+                    DeviceItem(
+                        device = device,
+                        isPaired = true,
+                        onClick = { viewModel.connectToServerSocket(device) }
+                    )
                 }
             }
 
@@ -120,9 +116,12 @@ fun MainScreen(
                         showProgress = isScanning
                     )
                 }
-                items(scannedDevices, key = { safeAddress(it) }) { device ->
-                    DeviceItem(device = device, isPaired = false, onClick = {                         viewModel.connectToServerSocket(device)
-                    })
+                items(scannedDevices, key = { "scan_${it.address}" }) { device ->
+                    DeviceItem(
+                        device = device,
+                        isPaired = false,
+                        onClick = { viewModel.connectToServerSocket(device) }
+                    )
                 }
             }
 

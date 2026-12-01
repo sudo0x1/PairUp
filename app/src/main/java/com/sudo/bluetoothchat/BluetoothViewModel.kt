@@ -43,7 +43,7 @@ class BluetoothViewModel @Inject constructor(
     private val _scanDevices = MutableStateFlow<List<BluetoothDevice>>(emptyList())
     val scanDevices: StateFlow<List<BluetoothDevice>> = _scanDevices.asStateFlow()
 
-     private val _isScanning = MutableStateFlow<Boolean>(true)
+     private val _isScanning = MutableStateFlow<Boolean>(false)
     val isScanning = _isScanning.asStateFlow()
     private val MY_UUID = UUID.randomUUID()
     private val SERVICE_NAME = "myserversocket"
@@ -58,8 +58,7 @@ class BluetoothViewModel @Inject constructor(
                     } else {
                         intent.getParcelableExtra(android.bluetooth.BluetoothDevice.EXTRA_DEVICE)
                     }
-                    val deviceName = device?.name ?: "Unknown"
-                    val deviceHardwareAddress = device?.address ?: "Unknown"
+
                     device?.let { currentDevice ->
                         _scanDevices.update { devices ->
                             if(devices.any{ it.address == currentDevice.address }) devices
