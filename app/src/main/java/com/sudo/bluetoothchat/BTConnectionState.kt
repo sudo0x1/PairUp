@@ -1,4 +1,4 @@
-package com.sudo
+package com.sudo.bluetoothchat
 
 import android.bluetooth.BluetoothDevice
 

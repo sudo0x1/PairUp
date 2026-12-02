@@ -39,20 +39,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
-    viewModel: BluetoothViewModel = hiltViewModel()
+    viewModel: BluetoothViewModel,
 ) {
     val boundDevices by viewModel.boundDevices.collectAsStateWithLifecycle()
     val scannedDevices by viewModel.scanDevices.collectAsStateWithLifecycle()
@@ -103,7 +101,7 @@ fun MainScreen(
                     DeviceItem(
                         device = device,
                         isPaired = true,
-                        onClick = { viewModel.connectToServerSocket(device) }
+                        onClick = { /*viewModel.connectToServerSocket(device)*/ }
                     )
                 }
             }
@@ -120,7 +118,7 @@ fun MainScreen(
                     DeviceItem(
                         device = device,
                         isPaired = false,
-                        onClick = { viewModel.connectToServerSocket(device) }
+                        onClick = { /*viewModel.connectToServerSocket(device) */}
                     )
                 }
             }
@@ -138,8 +136,6 @@ fun MainScreen(
     }
 }
 
-private fun safeAddress(device: BluetoothDevice): String =
-    try { device.address } catch (_: SecurityException) { device.toString() }
 
 @Composable
 fun SectionHeader(
