@@ -101,7 +101,7 @@ fun MainScreen(
                     DeviceItem(
                         device = device,
                         isPaired = true,
-                        onClick = { /*viewModel.connectToServerSocket(device)*/ }
+                        onClick = { viewModel.connectToServerSocket(device) }
                     )
                 }
             }
@@ -118,7 +118,7 @@ fun MainScreen(
                     DeviceItem(
                         device = device,
                         isPaired = false,
-                        onClick = { /*viewModel.connectToServerSocket(device) */}
+                        onClick = { viewModel.connectToServerSocket(device) }
                     )
                 }
             }

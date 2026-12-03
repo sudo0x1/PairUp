@@ -21,10 +21,9 @@ import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sudo.bluetoothchat.data.Message
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -44,8 +43,16 @@ class BluetoothViewModel @Inject constructor(@ApplicationContext private val con
     private val _scanDevices = MutableStateFlow<List<BluetoothDevice>>(emptyList())
     val scanDevices: StateFlow<List<BluetoothDevice>> = _scanDevices.asStateFlow()
 
-    private val _isScanning = MutableStateFlow<Boolean>(false)
+    private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
+
+
+    private val _messages = MutableStateFlow<List<Message>>(emptyList())
+    val messages: StateFlow<List<Message>> = _messages.asStateFlow()
+
+    private val _connectionState = MutableStateFlow<BTConnectionState>(BTConnectionState.Disconnected)
+    val connectionState: StateFlow<BTConnectionState> = _connectionState.asStateFlow()
+
 
     private var mmServerSocket: BluetoothServerSocket? = null
     private var clientSocket: BluetoothSocket? = null
@@ -95,83 +102,25 @@ class BluetoothViewModel @Inject constructor(@ApplicationContext private val con
         }
     }
 
+    // ============================================================================================
+    // Bluetooth Device Management & Discovery
+    // ============================================================================================
+
+    /**
+     * Initializes the Bluetooth workflow by fetching paired devices and registering for broadcasts.
+     */
     fun onBluetoothInitilized() {
         Log.d("BT", "onBluetoothInitilized, initialized=$initialized")
         if (initialized) return
         initialized = true
         queryPairedDevices()
         registerBroadcast()
-//         startServerSocket()
+         startServerSocket()
     }
 
-//    private fun startServerSocket() {
-//        acceptJob?.cancel()
-//        acceptJob = viewModelScope.launch(Dispatchers.IO) {
-//            try {
-//                mmServerSocket = bluetoothAdapter?.listenUsingRfcommWithServiceRecord(SERVICE_NAME, MY_UUID)
-//                while (isActive) {
-//                    val socket: BluetoothSocket? = mmServerSocket?.accept()
-//                    socket?.also {
-//                        // Handle connected socket here
-//                        mmServerSocket?.close()
-//                        break
-//                    }
-//                }
-//            } catch (e: IOException) {
-//                Log.e("DEBUG", "Socket's accept() method failed", e)
-//            } finally {
-//                stopServerSocket()
-//            }
-//        }
-//    }
-//
-//    private fun stopServerSocket() {
-//        try {
-//            mmServerSocket?.close()
-//        } catch (e: IOException) {
-//            Log.e("DEBUG", "Could not close server socket", e)
-//        }
-//        mmServerSocket = null
-//        acceptJob?.cancel()
-//        acceptJob = null
-//    }
-//
-//    fun connectToServerSocket(device: BluetoothDevice) {
-//        connectJob?.cancel()
-//        connectJob = viewModelScope.launch {
-//            try {
-//                // Stop server if running to avoid conflict
-//                stopServerSocket()
-//
-//                clientSocket = withContext(Dispatchers.IO) {
-//                    device.createRfcommSocketToServiceRecord(MY_UUID)
-//                }
-//
-//                bluetoothAdapter?.cancelDiscovery()
-//
-//                withContext(Dispatchers.IO) {
-//                    clientSocket?.connect()
-//                }
-//                // Handle successful connection
-//                Log.d("DEBUG", "Connected to ${device.name}")
-//            } catch (e: Exception) {
-//                Log.e("DEBUG", "Connection failed", e)
-//                stopClientSocket()
-//            }
-//        }
-//    }
-//
-//    private fun stopClientSocket() {
-//        try {
-//            clientSocket?.close()
-//        } catch (e: IOException) {
-//            Log.e("DEBUG", "Could not close client socket", e)
-//        }
-//        clientSocket = null
-//        connectJob?.cancel()
-//        connectJob = null
-//    }
-
+    /**
+     * Fetches the list of devices already bonded (paired) with this phone.
+     */
     private fun queryPairedDevices() {
         val pairedDevices = bluetoothAdapter?.bondedDevices
         _boundDevices.update {
@@ -179,6 +128,9 @@ class BluetoothViewModel @Inject constructor(@ApplicationContext private val con
         }
     }
 
+    /**
+     * Registers a BroadcastReceiver to listen for discovered devices and BT state changes.
+     */
     private fun registerBroadcast() {
         Log.d("BT", "registerBroadcast, alreadyRegistered=$receiverRegistered")
         if(receiverRegistered) return
@@ -193,6 +145,10 @@ class BluetoothViewModel @Inject constructor(@ApplicationContext private val con
         receiverRegistered = true
     }
 
+    /**
+     * Starts scanning for nearby Bluetooth devices.
+     * Note: This is a resource-intensive process.
+     */
     fun startRemoteDeviceDiscovery() {
         println("DEBUG => startDiscovery")
         val adapter = bluetoothAdapter ?: return
@@ -211,11 +167,105 @@ class BluetoothViewModel @Inject constructor(@ApplicationContext private val con
         queryPairedDevices()
     }
 
+    /**
+     * Stops the ongoing device discovery process.
+     */
     fun stopDiscovery() {
         bluetoothAdapter?.cancelDiscovery()
         _isScanning.value = false
     }
 
+
+
+    private fun startServerSocket() {
+        acceptJob?.cancel()
+        acceptJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                mmServerSocket =
+                    bluetoothAdapter?.listenUsingRfcommWithServiceRecord(SERVICE_NAME, MY_UUID)
+                var shouldLoop = true
+                while (shouldLoop) {
+                    val socket: BluetoothSocket? = try {
+                        mmServerSocket?.accept()
+                    } catch (e: IOException) {
+                        println("DEBUG Socket's accept() method failed ${e}")
+                        shouldLoop = false
+                        null
+                    }
+                    socket?.also {
+                        manageMyConnectedSocket(it)
+                        stopServerSocket()
+                        shouldLoop = false
+                    }
+                }
+            }catch (e: Exception){
+                println("DEBUG eror ${e}")
+
+            }
+        }
+    }
+
+    private fun stopServerSocket() {
+        try {
+            mmServerSocket?.close()
+        } catch (e: IOException) {
+            Log.e("DEBUG", "Could not close server socket", e)
+        }
+        mmServerSocket = null
+        acceptJob?.cancel()
+        acceptJob = null
+    }
+
+    private fun manageMyConnectedSocket(socket: BluetoothSocket) {
+        println("DEBUG_1 ${socket.isConnected}")
+    }
+
+    fun connectToServerSocket(device: BluetoothDevice) {
+        connectJob?.cancel()
+        connectJob = viewModelScope.launch {
+            try {
+                // Stop server if running to avoid conflict
+                stopServerSocket()
+
+                clientSocket = withContext(Dispatchers.IO) {
+                    device.createRfcommSocketToServiceRecord(MY_UUID)
+                }
+
+                bluetoothAdapter?.cancelDiscovery()
+
+                withContext(Dispatchers.IO) {
+                    clientSocket?.connect()
+                }
+                clientSocket?.let {
+                    manageMyConnectedSocket(it)
+                    stopServerSocket()
+                }
+
+                // Handle successful connection
+                Log.d("DEBUG", "Connected to ${device.name}")
+            } catch (e: Exception) {
+                Log.e("DEBUG", "Connection failed", e)
+                stopClientSocket()
+            }
+        }
+    }
+
+    private fun stopClientSocket() {
+        try {
+            clientSocket?.close()
+        } catch (e: IOException) {
+            Log.e("DEBUG", "Could not close client socket", e)
+        }
+        clientSocket = null
+        connectJob?.cancel()
+        connectJob = null
+    }
+
+
+    /**
+     * Cleans up resources, unregisters receivers, and stops discovery when
+     * the ViewModel is destroyed.
+     */
     override fun onCleared() {
         super.onCleared()
         try {
@@ -225,9 +275,10 @@ class BluetoothViewModel @Inject constructor(@ApplicationContext private val con
             receiverRegistered = false
         }
         bluetoothAdapter?.cancelDiscovery()
-//        stopServerSocket()
-//        stopClientSocket()
+        stopServerSocket()
+        stopClientSocket()
     }
+
 
     companion object {
         private val MY_UUID: UUID = UUID.fromString("8ce255c0-200a-11e0-ac64-0800200c9a66")
