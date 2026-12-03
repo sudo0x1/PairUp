@@ -27,6 +27,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.UUID
 
 @HiltViewModel
@@ -102,6 +104,12 @@ class BluetoothViewModel @Inject constructor(@ApplicationContext private val con
         }
     }
 
+
+    private var connectedInput: InputStream? = null
+    private var connectedOutput: OutputStream? = null
+    private var readJob: Job? = null
+    @Volatile private var socketActive = false
+
     // ============================================================================================
     // Bluetooth Device Management & Discovery
     // ============================================================================================
@@ -175,87 +183,183 @@ class BluetoothViewModel @Inject constructor(@ApplicationContext private val con
         _isScanning.value = false
     }
 
+    // ============================================================================================
+    // Bluetooth Connection & Communication
+    // ============================================================================================
 
-
+    /**
+     * Opens a server socket and starts listening for incoming connection requests.
+     */
     private fun startServerSocket() {
-        acceptJob?.cancel()
+        if (acceptJob?.isActive == true) return
         acceptJob = viewModelScope.launch(Dispatchers.IO) {
             try {
-                mmServerSocket =
-                    bluetoothAdapter?.listenUsingRfcommWithServiceRecord(SERVICE_NAME, MY_UUID)
-                var shouldLoop = true
-                while (shouldLoop) {
-                    val socket: BluetoothSocket? = try {
-                        mmServerSocket?.accept()
-                    } catch (e: IOException) {
-                        println("DEBUG Socket's accept() method failed ${e}")
-                        shouldLoop = false
-                        null
-                    }
-                    socket?.also {
-                        manageMyConnectedSocket(it)
-                        stopServerSocket()
-                        shouldLoop = false
-                    }
+                val ss = bluetoothAdapter?.listenUsingRfcommWithServiceRecord(SERVICE_NAME, MY_UUID)
+                    ?: return@launch
+                mmServerSocket = ss
+                if (_connectionState.value is BTConnectionState.Disconnected) {
+                    _connectionState.value = BTConnectionState.Listening
                 }
-            }catch (e: Exception){
-                println("DEBUG eror ${e}")
-
+                val socket = try { ss.accept() } catch (e: IOException) {
+                    Log.d("BT", "accept ended: ${e.message}")
+                    null
+                }
+                try { ss.close() } catch (_: IOException) {}
+                mmServerSocket = null
+                if (socket != null) {
+                    manageMyConnectedSocket(socket)
+                }
+            } catch (e: SecurityException) {
+                Log.e("BT", "server socket permission error", e)
             }
         }
     }
 
+    /**
+     * Closes the server socket and stops the listening job.
+     */
     private fun stopServerSocket() {
         try {
             mmServerSocket?.close()
         } catch (e: IOException) {
             Log.e("DEBUG", "Could not close server socket", e)
         }
+        if (_connectionState.value is BTConnectionState.Listening) {
+            _connectionState.value = BTConnectionState.Disconnected
+        }
         mmServerSocket = null
         acceptJob?.cancel()
         acceptJob = null
     }
 
-    private fun manageMyConnectedSocket(socket: BluetoothSocket) {
-        println("DEBUG_1 ${socket.isConnected}")
-    }
-
+    /**
+     * Initiates a connection to a remote device as a client.
+     */
     fun connectToServerSocket(device: BluetoothDevice) {
-        connectJob?.cancel()
+        if (connectJob?.isActive == true) return
+        if (_connectionState.value is BTConnectionState.Connected) return
         connectJob = viewModelScope.launch {
             try {
-                // Stop server if running to avoid conflict
-                stopServerSocket()
-
-                clientSocket = withContext(Dispatchers.IO) {
+                _connectionState.value = BTConnectionState.Connecting
+                bluetoothAdapter?.cancelDiscovery()
+                val s = withContext(Dispatchers.IO) {
                     device.createRfcommSocketToServiceRecord(MY_UUID)
                 }
-
-                bluetoothAdapter?.cancelDiscovery()
-
-                withContext(Dispatchers.IO) {
-                    clientSocket?.connect()
-                }
-                clientSocket?.let {
-                    manageMyConnectedSocket(it)
-                    stopServerSocket()
-                }
-
-                // Handle successful connection
-                Log.d("DEBUG", "Connected to ${device.name}")
+                withContext(Dispatchers.IO) { s.connect() }
+                Log.d("BT", "client connected")
+                manageMyConnectedSocket(s)
             } catch (e: Exception) {
-                Log.e("DEBUG", "Connection failed", e)
+                Log.e("BT", "Connection failed", e)
                 stopClientSocket()
+                _connectionState.value = BTConnectionState.Disconnected
+                startServerSocket()   // re-arm
             }
         }
     }
 
-    private fun stopClientSocket() {
-        try {
-            clientSocket?.close()
-        } catch (e: IOException) {
-            Log.e("DEBUG", "Could not close client socket", e)
+    /**
+     * Configures the data streams for an established socket and starts the read loop.
+     */
+    private fun manageMyConnectedSocket(socket: BluetoothSocket) {
+        println("DEBUG_1 ${socket.isConnected}")
+        clientSocket = socket
+        socketActive = true
+        connectedInput = socket.inputStream
+        connectedOutput = socket.outputStream
+        val deviceName = try {
+            socket.remoteDevice.name ?: socket.remoteDevice.address
+        }catch (_: SecurityException){"?"}
+
+        _connectionState.value = BTConnectionState.Connected(deviceName)
+        readJob = viewModelScope.launch() {
+            readLooop()
         }
+
+    }
+
+    /**
+     * Continuous loop that reads data from the input stream and updates the message list.
+     */
+    private suspend fun readLooop() {
+        val input = connectedInput ?: return
+        val buffer = ByteArray(1024)
+        val sb = StringBuilder()
+
+        try {
+            while (socketActive) {
+                val numBytes = withContext(Dispatchers.IO) { input.read(buffer) }
+                if (numBytes < 0) {
+                    Log.i("BT", "peer closed stream")
+                    break
+                }
+                sb.append(String(buffer, 0, numBytes))
+
+                var idx: Int
+                while (sb.indexOf("\n").also { idx = it } >= 0) {
+                    val line = sb.substring(0, idx)
+                    sb.delete(0, idx + 1)
+                    if (line.isNotEmpty()) {
+                        _messages.update { it + Message(line, isOutgoing = false) }
+                    }
+                }
+            }
+        } catch (e: IOException) {
+            Log.d("BT", "read loop ended: ${e.message}")
+        }
+
+        onPeerDisconnected()   // ← only AFTER loop exits
+    }
+
+    /**
+     * Sends a string of text to the connected peer.
+     */
+    fun sendMessage(text: String) {
+        if (text.isBlank()) return
+        if (_connectionState.value !is BTConnectionState.Connected) {
+            Log.w("BT", "sendMessage: not connected")
+            return
+        }
+        val out = connectedOutput ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                out.write((text + "\n").toByteArray())
+                out.flush()
+                _messages.update { it + Message(text, isOutgoing = true) }
+            } catch (e: IOException) {
+                Log.e("BT", "write failed", e)
+                onPeerDisconnected()
+            }
+        }
+    }
+
+    /**
+     * Public method to manually terminate the current connection.
+     */
+    fun disconnect() {
+        onPeerDisconnected()
+    }
+
+    /**
+     * Internal cleanup when a peer disconnects or a connection is lost.
+     */
+    private fun onPeerDisconnected() {
+        Log.d("BT", "peer disconnected")
+        stopClientSocket()
+        _connectionState.value = BTConnectionState.Disconnected
+        startServerSocket()
+    }
+
+    /**
+     * Closes client-side socket resources and cancels associated jobs.
+     */
+    private fun stopClientSocket() {
+        socketActive = false
+        readJob?.cancel(); readJob = null
+        try { connectedInput?.close() } catch (_: IOException) {}
+        try { connectedOutput?.close() } catch (_: IOException) {}
+        try { clientSocket?.close() } catch (_: IOException) {}
+        connectedInput = null
+        connectedOutput = null
         clientSocket = null
         connectJob?.cancel()
         connectJob = null

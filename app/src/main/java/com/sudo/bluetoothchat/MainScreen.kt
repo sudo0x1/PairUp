@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,11 +52,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @Composable
 fun MainScreen(
     viewModel: BluetoothViewModel,
+    onNavigateToChat: () -> Unit,
 ) {
     val boundDevices by viewModel.boundDevices.collectAsStateWithLifecycle()
     val scannedDevices by viewModel.scanDevices.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
 
+    val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(connectionState) {
+        if (connectionState is BTConnectionState.Connected) {
+            onNavigateToChat()
+        }
+
+    }
     Scaffold(
         topBar = {
             TopAppBar(

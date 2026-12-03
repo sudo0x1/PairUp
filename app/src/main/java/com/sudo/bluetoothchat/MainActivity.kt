@@ -15,6 +15,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import com.sudo.bluetoothchat.ui.theme.BluetoothChatTheme
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -62,11 +65,22 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             BluetoothChatTheme {
-//                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    MainScreen(
-                        viewModel = viewModel,
-                    )
-//                }
+                val navHostController = rememberNavController()
+                NavHost(navController = navHostController, startDestination = "main") {
+                    composable("main") {
+                        MainScreen(
+                            viewModel = viewModel,
+                            onNavigateToChat = { navHostController.navigate("chat") }
+                        )
+                    }
+                    composable("chat") {
+                        ChatScreen(
+                            viewModel = viewModel,
+                            onBack = { navHostController.popBackStack() }
+                        )
+                    }
+
+                }
             }
         }
     }
